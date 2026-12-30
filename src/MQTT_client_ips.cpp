@@ -103,7 +103,7 @@ static bool countdownHandleCommand(const char *topic, byte *payload, unsigned in
 
 #ifdef DISPLAY_MODES
 static void displayModesSubscribe();
-static bool displayModesHandleMessage(const char *topic, const char *message);
+static bool displayModesHandleMessage(const char *topic, const byte *payload, unsigned int length);
 #endif
 
 uint32_t lastTimeSent = (uint32_t)(MQTT_REPORT_STATUS_EVERY_SEC * -1000);
@@ -725,6 +725,14 @@ void MQTTCallback(char *topic, byte *payload, unsigned int length)
   Serial.println(length);
 #endif
 
+#ifdef DISPLAY_MODES
+  // Before the copy below: the data of a display mode can be longer than that buffer.
+  if (displayModesHandleMessage(topic, payload, length))
+  {
+    return; // mode/set or a display mode's data topic
+  }
+#endif
+
   const size_t bufferSize = 256; // Use a fixed-size character buffer for the payload (adjust size as needed)
   char message[bufferSize];
   memset(message, 0, bufferSize);
@@ -740,13 +748,6 @@ void MQTTCallback(char *topic, byte *payload, unsigned int length)
     message[bufferSize - 1] = '\0';
     Serial.println("WARNING: MQTT Payload too long, truncated!");
   }
-
-#ifdef DISPLAY_MODES
-  if (displayModesHandleMessage(topic, message))
-  {
-    return; // mode/set or a display mode's data topic
-  }
-#endif
 
 #ifdef DEBUG_OUTPUT_MQTT
   Serial.print("DEBUG: Converted payload to char array: ");
@@ -1715,7 +1716,7 @@ static void displayModesSubscribe()
   LastSentDisplayMode[0] = '\0'; // report the mode again after a reconnect
 }
 
-static bool displayModesHandleMessage(const char *topic, const char *message)
+static bool displayModesHandleMessage(const char *topic, const byte *payload, unsigned int length)
 {
   const size_t rootLen = strlen(MQTT_ROOT_TOPIC);
   if (strncmp(topic, MQTT_ROOT_TOPIC, rootLen) != 0 || topic[rootLen] != '/')
@@ -1725,10 +1726,12 @@ static bool displayModesHandleMessage(const char *topic, const char *message)
   const size_t deviceLen = strlen(UniqueDeviceName);
   if (strncmp(subTopic, UniqueDeviceName, deviceLen) == 0 && strcmp(subTopic + deviceLen, "/mode/set") == 0)
   {
-    displayModes.request(message); // applied in the main loop
+    char mode[16]; // same size as the pending request in DisplayModeManager
+    snprintf(mode, sizeof(mode), "%.*s", int(length), (const char *)payload); // the payload is not NUL-terminated
+    displayModes.request(mode); // applied in the main loop
     return true;
   }
-  return displayModes.handleData(subTopic, message);
+  return displayModes.handleData(subTopic, payload, length);
 }
 
 void MQTTReportDisplayMode()

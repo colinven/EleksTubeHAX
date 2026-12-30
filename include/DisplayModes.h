@@ -30,7 +30,13 @@ public:
   virtual const char *dataTopic() const { return nullptr; } // relative to MQTT_ROOT_TOPIC, nullptr = no data topic
 
   // Called in the MQTT callback: only parse and store, never draw here.
+  // Override one of these two:
+  // - onData():    short text, already NUL-terminated (up to MAX_TEXT_PAYLOAD characters, longer text is cut off).
+  // - onPayload(): the raw bytes, for long or binary payloads. They are NOT NUL-terminated and are only valid
+  //                during the call (they sit in the MQTT client's buffer), so copy what you want to keep.
+  static const size_t MAX_TEXT_PAYLOAD = 255;
   virtual void onData(const char *payload) { (void)payload; }
+  virtual void onPayload(const uint8_t *payload, size_t length); // default: makes the text copy and calls onData()
 
   virtual void enter() = 0; // the displays are ours: draw everything (also called again for a full redraw)
   virtual void exit() {}    // the displays are given back
@@ -58,7 +64,7 @@ public:
 
   void next();                      // switch to the next mode (button)
   void request(const char *name);   // switch by name or "next" (MQTT), applied in loop()
-  bool handleData(const char *topic, const char *payload); // topic relative to MQTT_ROOT_TOPIC; true if a mode took it
+  bool handleData(const char *topic, const uint8_t *payload, size_t length); // topic relative to MQTT_ROOT_TOPIC; true if a mode took it
 
   bool isActive() const { return _current != 0; } // a mode other than the clock owns the displays
   const char *currentName() const;
