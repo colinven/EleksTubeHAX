@@ -109,4 +109,14 @@
 // ************* Countdown mode (Home Assistant only) *************
 // #define COUNTDOWN_MODE // Uncomment to show an alarm exit/entry delay countdown sent from Home Assistant on the clock (see README). Needs MQTT_HOME_ASSISTANT. Adds about 10 KB of flash.
 
+// ************* MQTT root topic *************
+// #define MQTT_ROOT_TOPIC "elekstubehax" // Uncomment to change the first part of all MQTT topics of the clock (default "elekstubehax")
+
+// ************* Display modes (MQTT) *************
+// #define DISPLAY_MODES // Uncomment to add display modes next to the clock (see README). Hold POWER or send <root>/<device>/mode/set to switch. Needs MQTT.
+#ifdef DISPLAY_MODES
+#define SYSMON_TOPIC "sysmon" // System monitor data topic below the root: <root>/sysmon, payload "cpu0,cpu1,cpu2,cpu3,mem%,temp,netKB/s"
+#define SYSMON_STALE_SEC 5    // Show "--" if no system monitor data arrived for this many seconds
+#endif
+
 #endif // USER_DEFINES_H_

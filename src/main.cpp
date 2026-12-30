@@ -21,6 +21,7 @@
 #include "WiFi_WPS.h"
 #include "SetupPortal.h"
 #include "CountdownMode.h"
+#include "DisplayModes.h"
 
 #ifdef GEOLOCATION_ENABLED
 #include "IPGeolocation_AO.h"
@@ -165,6 +166,16 @@ static inline bool countdownShowing()
 {
 #ifdef COUNTDOWN_MODE
   return countdown.isShowing();
+#else
+  return false;
+#endif
+}
+
+// True while a display mode other than the clock (e.g. the system monitor) is selected (always false without DISPLAY_MODES).
+static inline bool displayModeActive()
+{
+#ifdef DISPLAY_MODES
+  return displayModes.isActive();
 #else
   return false;
 #endif
@@ -331,6 +342,10 @@ void setup()
   tfts.println("Done!");
   Serial.println("\nClock start-up done!");
   tfts.setTextColor(TFT_WHITE, TFT_BLACK);
+
+#ifdef DISPLAY_MODES
+  displayModes.begin(&tfts); // before MQTTStart(), which subscribes to the topics of the modes
+#endif
 
 #if defined(MQTT_PLAIN_ENABLED) || defined(MQTT_HOME_ASSISTANT)
   // Setup MQTT.
@@ -681,6 +696,9 @@ void loop()
 #ifdef COUNTDOWN_MODE
   MQTTReportCountdown(false); // every loop, so the seconds keep flowing while the countdown is busy drawing
 #endif
+#ifdef DISPLAY_MODES
+  MQTTReportDisplayMode(); // only publishes when the mode changed
+#endif
 
   if (MQTTCommandReceived)
   {
@@ -721,8 +739,20 @@ void loop()
 
 // if the device has one button only, no power button functionality is needed!
 #ifndef ONE_BUTTON_ONLY_MENU
+#ifdef DISPLAY_MODES
+  // Hold POWER: next display mode. A short tap still turns the displays off/on, but on release, so a hold doesn't.
+  // Only presses that start while the menu is idle count (POWER also exits the menu).
+  static bool powerPressedWhileIdle = false;
+  if (buttons.power.isDownEdge())
+    powerPressedWhileIdle = (menu.getState() == Menu::idle) && !countdownOwnsDisplay;
+  if (buttons.power.isDownLongEdge() && powerPressedWhileIdle && tfts.isEnabled())
+    displayModes.next();
+  const bool powerToggle = buttons.power.isUpEdge() && powerPressedWhileIdle;
+#else
+  const bool powerToggle = buttons.power.isDownEdge();
+#endif
   // Power button: If in menu, exit menu. Else turn off displays and backlight.
-  if (buttons.power.isDownEdge() && (menu.getState() == Menu::idle) && !countdownOwnsDisplay)
+  if (powerToggle && (menu.getState() == Menu::idle) && !countdownOwnsDisplay)
   { // Power button was pressed: if in the menu, exit menu, else turn off displays and backlight.
     if (tfts.isEnabled())
     { // Check if TFT state is enabled and switch OFF the LCDs and LED backlights.
@@ -744,7 +774,7 @@ void loop()
   }
 #endif // ONE_BUTTON_ONLY_MENU
 
-  if (!countdownOwnsDisplay)
+  if (!countdownOwnsDisplay && !displayModeActive())
     menu.loop(buttons); // Must be called after buttons.loop()
 
 #ifdef CAPACITIVE_TOUCH_BUTTONS
@@ -766,6 +796,12 @@ void loop()
     }
   }
 #endif // CAPACITIVE_TOUCH_BUTTONS
+
+#ifdef DISPLAY_MODES
+  displayModes.loop(countdownShowing()); // the countdown has priority over every display mode
+  if (displayModes.clockRedrawNeeded())
+    updateClockDisplay(TFTs::force); // switched back to the clock
+#endif
 
 #ifdef COUNTDOWN_MODE
   countdown.loop();
@@ -792,7 +828,7 @@ void loop()
 #endif
 
   // Menu
-  if (menu.stateChanged() && tfts.isEnabled() && !countdownShowing())
+  if (menu.stateChanged() && tfts.isEnabled() && !countdownShowing() && !displayModeActive())
   {
     Menu::states menu_state = menu.getState();
     int8_t menu_change = menu.getChange();
@@ -1433,6 +1469,8 @@ void updateClockDisplay(TFTs::show_t show)
 {
   if (countdownShowing())
     return; // the countdown owns the displays; the clock is redrawn when it gives them back
+  if (displayModeActive())
+    return; // a display mode owns the displays; the clock is redrawn when switching back to it
   // Refresh, starting with seconds.
   tfts.setDigit(SECONDS_ONES, uclock.getSecondsOnes(), show);
   tfts.setDigit(SECONDS_TENS, uclock.getSecondsTens(), show);

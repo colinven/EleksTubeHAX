@@ -1076,4 +1076,21 @@
 
 #endif // #ifdef HARDWARE_BEFUNS_CLOCK
 
+// ************* Display modes (DISPLAY_MODES in _USER_DEFINES.h) *************
+#ifdef DISPLAY_MODES
+#if !defined(MQTT_PLAIN_ENABLED) && !defined(MQTT_HOME_ASSISTANT)
+#error "DISPLAY_MODES needs MQTT (MQTT_PLAIN_ENABLED, MQTT_HOME_ASSISTANT or the web setup build)."
+#endif
+// Fonts used by the display modes (labels, values).
+#ifndef LOAD_FONT2
+#define LOAD_FONT2
+#endif
+#ifndef LOAD_FONT4
+#define LOAD_FONT4
+#endif
+#if !defined(DISPLAY_SMALL) && !defined(LOAD_FONT7)
+#define LOAD_FONT7 // 7-segment 48 pixel font, digits only, ~2.4 KB flash
+#endif
+#endif // DISPLAY_MODES
+
 #endif /* GLOBAL_DEFINES_H_ */
