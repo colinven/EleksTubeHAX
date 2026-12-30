@@ -36,6 +36,7 @@
 #include "TFTs.h"
 #include "SetupPortal.h"
 #include "CountdownMode.h"
+#include "DisplayModes.h"
 #ifdef MQTT_USE_TLS // For secure WiFi client
 #include <WiFiClientSecure.h>
 
@@ -77,7 +78,9 @@ bool loadCARootCert();
 
 #define concat7_into(buf, first, second, third, fourth, fifth, sixth, seventh) (snprintf((buf), sizeof(buf), "%s%s%s%s%s%s%s", (first), (second), (third), (fourth), (fifth), (sixth), (seventh)), (buf))
 
+#ifndef MQTT_ROOT_TOPIC // can be set in _USER_DEFINES.h
 #define MQTT_ROOT_TOPIC "elekstubehax"
+#endif
 
 // Variables
 // Scratch buffer for building topics. Discovery topics like "homeassistant/switch/<device>/blank_zero_hours/config" reach
@@ -96,6 +99,11 @@ extern uint32_t lastMQTTCommandExecuted;
 
 #ifdef COUNTDOWN_MODE
 static bool countdownHandleCommand(const char *topic, byte *payload, unsigned int length);
+#endif
+
+#ifdef DISPLAY_MODES
+static void displayModesSubscribe();
+static bool displayModesHandleMessage(const char *topic, const char *message);
 #endif
 
 uint32_t lastTimeSent = (uint32_t)(MQTT_REPORT_STATUS_EVERY_SEC * -1000);
@@ -688,6 +696,10 @@ bool MQTTStart(bool restart)
     Serial.println(MQTT_TOPIC_HASTATUS);
 #endif // DEBUG_OUTPUT_MQTT
 #endif // MQTT_HOME_ASSISTANT
+
+#ifdef DISPLAY_MODES
+    displayModesSubscribe(); // in both MQTT modes
+#endif
   }
   return true;
 }
@@ -728,6 +740,13 @@ void MQTTCallback(char *topic, byte *payload, unsigned int length)
     message[bufferSize - 1] = '\0';
     Serial.println("WARNING: MQTT Payload too long, truncated!");
   }
+
+#ifdef DISPLAY_MODES
+  if (displayModesHandleMessage(topic, message))
+  {
+    return; // mode/set or a display mode's data topic
+  }
+#endif
 
 #ifdef DEBUG_OUTPUT_MQTT
   Serial.print("DEBUG: Converted payload to char array: ");
@@ -1671,5 +1690,58 @@ bool endsWith(const char *str, const char *suffix) // Helper function to check i
     return false;
   return (strcmp(str + (strLen - suffixLen), suffix) == 0);
 }
+
+#ifdef DISPLAY_MODES
+// Topics:
+//   <root>/<device>/mode/set   command: a mode name ("clock", "sysmon", ...) or "next"
+//   <root>/<device>/mode       state: the active mode name
+//   <root>/<data topic>        data of a display mode, e.g. <root>/sysmon (not per device)
+static char LastSentDisplayMode[16] = "";
+
+static void displayModesSubscribe()
+{
+  MQTTclient.subscribe(concat7_into(outbuf, MQTT_ROOT_TOPIC, "/", UniqueDeviceName, "/mode/set", "", "", ""));
+  for (uint8_t i = 1; i < displayModes.count(); i++)
+  {
+    const char *dataTopic = displayModes.dataTopicAt(i);
+    if (dataTopic)
+    {
+      MQTTclient.subscribe(concat7_into(outbuf, MQTT_ROOT_TOPIC, "/", dataTopic, "", "", "", ""));
+#ifdef DEBUG_OUTPUT_MQTT
+      Serial.printf("DEBUG: subscribed to %s\n", outbuf);
+#endif
+    }
+  }
+  LastSentDisplayMode[0] = '\0'; // report the mode again after a reconnect
+}
+
+static bool displayModesHandleMessage(const char *topic, const char *message)
+{
+  const size_t rootLen = strlen(MQTT_ROOT_TOPIC);
+  if (strncmp(topic, MQTT_ROOT_TOPIC, rootLen) != 0 || topic[rootLen] != '/')
+    return false;
+  const char *subTopic = topic + rootLen + 1; // after "<root>/"
+
+  const size_t deviceLen = strlen(UniqueDeviceName);
+  if (strncmp(subTopic, UniqueDeviceName, deviceLen) == 0 && strcmp(subTopic + deviceLen, "/mode/set") == 0)
+  {
+    displayModes.request(message); // applied in the main loop
+    return true;
+  }
+  return displayModes.handleData(subTopic, message);
+}
+
+void MQTTReportDisplayMode()
+{
+  const char *mode = displayModes.currentName();
+  if (strcmp(mode, LastSentDisplayMode) == 0 || !MQTTclient.connected())
+    return;
+  if (MQTTPublish(concat7_into(outbuf, MQTT_ROOT_TOPIC, "/", UniqueDeviceName, "/mode", "", "", ""), mode, MQTT_RETAIN_STATE_MESSAGES))
+  {
+    strncpy(LastSentDisplayMode, mode, sizeof(LastSentDisplayMode) - 1);
+    LastSentDisplayMode[sizeof(LastSentDisplayMode) - 1] = '\0';
+  }
+}
+#endif // DISPLAY_MODES
 
 #endif // defined (MQTT_PLAIN_ENABLED) || defined (MQTT_HOME_ASSISTANT)

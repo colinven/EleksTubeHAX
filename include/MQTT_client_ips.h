@@ -110,4 +110,8 @@ extern bool MQTTCommandCountdownReceived;
 void MQTTReportCountdown(bool force);
 #endif
 
+#ifdef DISPLAY_MODES
+void MQTTReportDisplayMode(); // publishes <root>/<device>/mode when the active display mode changed
+#endif
+
 #endif /* MQTT_client_H_ */
