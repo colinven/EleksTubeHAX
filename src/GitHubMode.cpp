@@ -37,10 +37,12 @@
 #endif
 #define GITHUB_TEXT_FONT_H (GITHUB_TEXT_FONT == 4 ? 26 : 16)
 #define GITHUB_SMALL_FONT 2 // for text that is too wide for GITHUB_TEXT_FONT
+#define GITHUB_ACTIVITY_CORNER_RADIUS 3
 
 // Left to right (the constants take care of clocks with reversed digit order).
 static const uint8_t tubes[NUM_DIGITS] = {HOURS_TENS, HOURS_ONES, MINUTES_TENS, MINUTES_ONES, SECONDS_TENS, SECONDS_ONES};
 static const uint8_t ALL_TUBES = (1 << NUM_DIGITS) - 1; // 0b111111
+static const char *statsLabel = "Stats";
 
 // ---- Data ----
 
@@ -128,6 +130,9 @@ void GitHubMode::enter()
   _dirtyTubes = ALL_TUBES; // drawn by loop()
   if (!_hasData)
     drawWaiting();
+  drawStatsLabel();
+  _currentStatIndex = 0;
+  _lastStatRotationMillis = millis();
 }
 
 // Draws at most one tube per call, so each main loop stays short.
@@ -136,6 +141,9 @@ void GitHubMode::loop()
   if (!_hasData)
     return;
 
+  if (statTimerExpired())
+    rotateStats();
+
   for (uint8_t i = 0; i < NUM_DIGITS; i++)
   {
     if (!(_dirtyTubes & (1 << i)))
@@ -143,15 +151,28 @@ void GitHubMode::loop()
     _dirtyTubes &= ~(1 << i);
 
     selectTube(tubes[i]);
-    _tfts->fillScreen(TFT_BLACK); // simple and rare: only when the data changed
+    if (i != NUM_ACTIVITY_TUBES)
+      _tfts->fillScreen(TFT_BLACK); // simple and rare: only when the data changed
     if (i < NUM_ACTIVITY_TUBES)
       drawActivity(i);
     else if (i == NUM_ACTIVITY_TUBES)
-      drawStats();
+      drawStat();
     else
       drawProfile();
     return;
   }
+}
+
+bool GitHubMode::statTimerExpired()
+{
+  return (millis() - _lastStatRotationMillis) > (GITHUB_STAT_ROTATION_SEC * 1000UL);
+}
+
+void GitHubMode::rotateStats()
+{
+  _currentStatIndex = (_currentStatIndex + 1) % NUM_STATS;
+  _dirtyTubes |= (1 << NUM_ACTIVITY_TUBES);
+  _lastStatRotationMillis = millis();
 }
 
 void GitHubMode::drawWaiting()
@@ -177,39 +198,47 @@ void GitHubMode::drawActivity(uint8_t part)
 
     const int16_t x = left + (i / DAYS_PER_WEEK) * GITHUB_PITCH;
     const int16_t y = GITHUB_GRID_Y + (i % DAYS_PER_WEEK) * GITHUB_PITCH;
-    _tfts->fillRect(x, y, size, size, color(_data.colors[level - '0']));
+    _tfts->fillRoundRect(x, y, size, size, GITHUB_ACTIVITY_CORNER_RADIUS, color(_data.colors[level - '0']));
     if (day == _data.today)
     { // outline, 2 pixels wide
-      _tfts->drawRect(x, y, size, size, color(GITHUB_TODAY_RGB));
-      _tfts->drawRect(x + 1, y + 1, size - 2, size - 2, color(GITHUB_TODAY_RGB));
+      _tfts->drawRoundRect(x, y, size, size, GITHUB_ACTIVITY_CORNER_RADIUS, color(GITHUB_TODAY_RGB));
+      _tfts->drawRoundRect(x + 1, y + 1, size - 2, size - 2, GITHUB_ACTIVITY_CORNER_RADIUS, color(GITHUB_TODAY_RGB));
     }
   }
 }
 
-void GitHubMode::drawStats()
+void GitHubMode::drawStatsLabel()
 {
-  const int16_t rowH = TFT_HEIGHT / NUM_STATS;
-  const int16_t top = (rowH - GITHUB_BIG_H - GITHUB_TEXT_FONT_H) / 2; // centers value + caption in the row
-  for (uint8_t i = 0; i < NUM_STATS; i++)
-  {
-    const char *value = _data.stats[i].value;
-    const int16_t y = i * rowH + top;
+  selectTube(tubes[NUM_ACTIVITY_TUBES]);
+  drawFittedText(statsLabel, GITHUB_LABEL_Y, GITHUB_LABEL_RGB);
+}
 
-    // The big font only has digits (no comma, no letters).
-    const bool big = strspn(value, "0123456789") == strlen(value) && _tfts->textWidth(value, GITHUB_BIG_FONT) <= TFT_WIDTH;
-    if (big)
-    {
-      _tfts->setTextDatum(TC_DATUM);
-      _tfts->setTextColor(color(GITHUB_TEXT_RGB), TFT_BLACK);
-      _tfts->drawString(value, TFT_WIDTH / 2, y, GITHUB_BIG_FONT);
-      _tfts->setTextDatum(TL_DATUM);
-    }
-    else
-    {
-      drawFittedText(value, y + (GITHUB_BIG_H - GITHUB_TEXT_FONT_H) / 2, GITHUB_TEXT_RGB);
-    }
-    drawFittedText(_data.stats[i].caption, y + GITHUB_BIG_H, GITHUB_LABEL_RGB);
+void GitHubMode::drawStat()
+{
+  const int16_t y = (TFT_HEIGHT - GITHUB_BIG_H - GITHUB_TEXT_FONT_H) / 2;
+  const char *value = _data.stats[_currentStatIndex].value;
+  const char *caption = _data.stats[_currentStatIndex].caption;
+
+  // The big font only has digits (no comma, no letters).
+  const bool valueUsesBigFont = strspn(value, "0123456789") == strlen(value) && _tfts->textWidth(value, GITHUB_BIG_FONT) <= TFT_WIDTH;
+  const bool captionUsesSmallFont = _tfts->textWidth(caption, GITHUB_TEXT_FONT) > TFT_WIDTH;
+  // if the value or caption uses the smaller font, fill drawn area with black to cover last stat's edges
+  if (!valueUsesBigFont || captionUsesSmallFont)
+    _tfts->fillRect(0, y, TFT_WIDTH, (GITHUB_BIG_H + GITHUB_TEXT_FONT_H), TFT_BLACK);
+  if (valueUsesBigFont)
+  {
+    _tfts->setTextDatum(TC_DATUM);
+    _tfts->setTextPadding(TFT_WIDTH);
+    _tfts->setTextColor(color(GITHUB_TEXT_RGB), TFT_BLACK);
+    _tfts->drawString(value, TFT_WIDTH / 2, y, GITHUB_BIG_FONT);
+    _tfts->setTextDatum(TL_DATUM);
   }
+  else
+  {
+    drawFittedText(value, y + (GITHUB_BIG_H - GITHUB_TEXT_FONT_H) / 2, GITHUB_TEXT_RGB);
+  }
+  drawFittedText(caption, y + GITHUB_BIG_H, GITHUB_LABEL_RGB);
+  _tfts->setTextPadding(0);
 }
 
 void GitHubMode::drawProfile()

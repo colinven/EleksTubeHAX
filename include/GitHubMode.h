@@ -5,8 +5,9 @@
 
 #ifdef DISPLAY_MODES
 /*
- * GitHub activity: shows the commit activity, a few stats and the profile of a GitHub account. A computer
- * (e.g. a Raspberry Pi) talks to GitHub and publishes one retained JSON message to <root>/<GITHUB_TOPIC>:
+ * GitHub activity: shows the commit activity, a few stats and the profile of a GitHub account. Account stats
+ * rotate at the rate of GITHUB_STAT_ROTATION_SEC. A computer (e.g. a Raspberry Pi) talks to GitHub and
+ * publishes one retained JSON message to <root>/<GITHUB_TOPIC>:
  *
  *   {
  *     "user": "octocat",                                  1 to 39 characters
@@ -25,6 +26,9 @@
 
 #ifndef GITHUB_TOPIC
 #define GITHUB_TOPIC "github"
+#endif
+#ifndef GITHUB_STAT_ROTATION_SEC
+#define GITHUB_STAT_ROTATION_SEC 5
 #endif
 
 class GitHubMode : public DisplayMode
@@ -64,13 +68,18 @@ private:
   Data _data = {};
   bool _hasData = false;
   uint8_t _dirtyTubes = 0; // one bit per tube, bit 0 = leftmost: must be redrawn
+  uint8_t _currentStatIndex = 0;
+  uint32_t _lastStatRotationMillis = 0;
 
   // Reads a message into data. Returns nullptr if it is valid, else what is wrong with it.
   static const char *parse(const uint8_t *payload, size_t length, Data &data);
 
+  bool statTimerExpired();
+  void rotateStats();
   void drawWaiting();
   void drawActivity(uint8_t part); // part 0 = leftmost tube, oldest weeks
-  void drawStats();
+  void drawStatsLabel();
+  void drawStat();
   void drawProfile();
   void drawFittedText(const char *text, int16_t y, uint32_t rgb);
 };
