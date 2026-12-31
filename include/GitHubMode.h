@@ -4,6 +4,9 @@
 #include "DisplayModes.h"
 
 #ifdef DISPLAY_MODES
+
+#include <ArduinoJson.h>
+
 /*
  * GitHub activity: shows the commit activity, a few stats and the profile of a GitHub account. Account stats
  * rotate at the rate of GITHUB_STAT_ROTATION_SEC. A computer (e.g. a Raspberry Pi) talks to GitHub and
@@ -15,9 +18,20 @@
  *                                                         Saturday: activity level 0-4, '-' = future day
  *     "today": 108,                                       index into days, gets an outline
  *     "labels": ["Sep 13", "Oct 11", "Nov 8", "Dec 6"],   above each activity tube
- *     "stats": [["1284", "past year"], ["12", "streak"], ["34", "repos"]],   value and caption
+ *     "stats": [ ... ],                                   1 to 6 stats, shown in turn, see below
  *     "colors": ["161b22", "0e4429", "006d32", "26a641", "39d353"]           RGB of level 0-4
  *   }
+ *
+ * A stat has a value (1 to 11 characters), a caption of 1 or 2 lines (1 to 23 characters each), and a type:
+ *
+ *   {"type": "number", "value": "69", "caption": ["repositories"]}
+ *   {"type": "bars", "value": "1284", "caption": ["contributions", "past year"],
+ *    "bars": [64, 81, 120],                               2 to 12 numbers, the largest one fills the height
+ *    "ticks": "JFM",                                      optional: one letter below each bar
+ *    "highlight": 2}                                      optional: this bar is bright, the others are dark
+ *   {"type": "ring", "value": "12", "caption": ["day streak", "best: 40"], "percent": 30}
+ *
+ * A value of digits (with or without commas) counts up when it appears.
  *
  * Tubes 1-4: activity, tube 5: stats, tube 6: profile.
  * The clock only knows this format, not what it means: labels, stats and colors can be changed by the sender.
@@ -28,7 +42,7 @@
  * old commit after every reconnect. It is ignored while another mode is shown.
  *
  * Animation: the brightness of a square depends only on its day and the time (see dayShade()). loop() redraws
- * the squares whose brightness changed, within a small time budget.
+ * the squares whose brightness changed, within a small time budget. The stats work the same way (see updateStat()).
  */
 
 #ifndef GITHUB_TOPIC
@@ -57,7 +71,28 @@ private:
   static const uint8_t DAYS_PER_TUBE = WEEKS_PER_TUBE * DAYS_PER_WEEK;
   static const uint8_t NUM_DAYS = NUM_ACTIVITY_TUBES * DAYS_PER_TUBE;
   static const uint8_t NUM_LEVELS = 5;
-  static const uint8_t NUM_STATS = 3;
+  static const uint8_t MAX_STATS = 6;
+  static const uint8_t MAX_BARS = 12;
+  static const uint8_t NO_HIGHLIGHT = 255;
+
+  enum stat_type_t : uint8_t
+  {
+    stat_number,
+    stat_bars,
+    stat_ring,
+  };
+
+  struct Stat
+  {
+    stat_type_t type;
+    char value[12];
+    char caption[2][24]; // the second line can be empty
+    uint8_t numBars;
+    uint8_t bars[MAX_BARS]; // height, 0-100 %
+    char ticks[MAX_BARS + 1];
+    uint8_t highlight; // bar, or NO_HIGHLIGHT
+    uint8_t percent;   // ring
+  };
 
   // Everything from one message. Text sizes include the terminating NUL.
   struct Data
@@ -66,11 +101,8 @@ private:
     char days[NUM_DAYS + 1];
     uint8_t today;
     char labels[NUM_ACTIVITY_TUBES][12];
-    struct
-    {
-      char value[12];
-      char caption[16];
-    } stats[NUM_STATS];
+    Stat stats[MAX_STATS];
+    uint8_t numStats;
     uint32_t colors[NUM_LEVELS];
   };
 
@@ -78,7 +110,10 @@ private:
   bool _hasData = false;
   uint8_t _dirtyTubes = 0; // one bit per tube, bit 0 = leftmost: must be redrawn
   uint8_t _currentStatIndex = 0;
-  uint32_t _lastStatRotationMillis = 0;
+  uint32_t _statStartMillis = 0; // when the current stat appeared
+  uint8_t _shownStatFade = 0;    // as drawn: brightness of the stat, 0-100 %
+  uint16_t _shownStatTime = 0;   // as drawn: time in the animation of the bars or the ring
+  char _shownStatValue[12] = "";
 
   bool _active = false; // this mode is shown
 
@@ -129,15 +164,20 @@ private:
   void drawCommitAge(uint32_t now);
   void drawGlow(uint8_t glow);
 
-  bool statTimerExpired();
-  void rotateStats();
+  static const char *parseStat(JsonObjectConst json, Stat &stat);
+
+  void startStat(uint32_t now);
+  void updateStat(uint32_t now);
   void drawWaiting();
   void drawActivity(uint8_t part, uint32_t now); // part 0 = leftmost tube, oldest weeks
   void drawDay(uint8_t day, uint8_t shade);      // expects that the tube is selected
   void drawStatsLabel();
-  void drawStat();
+  void drawStatValue(const Stat &stat, const char *value, uint8_t fade);
+  void drawStatCaption(const Stat &stat, uint8_t fade);
+  void drawStatBars(const Stat &stat, uint32_t time, uint8_t fade);
+  void drawStatRing(const Stat &stat, uint32_t time, uint8_t fade);
   void drawProfile();
-  void drawFittedText(const char *text, int16_t y, uint32_t rgb);
+  void drawFittedText(const char *text, int16_t y, uint32_t rgb, int16_t w = TFT_WIDTH);
 };
 
 #endif // DISPLAY_MODES

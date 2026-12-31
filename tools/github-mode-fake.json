@@ -3,6 +3,16 @@
   "days": "0123410003443200012110002334100000000012321004444430011110002102340000120100234310001233000134210012310024313---",
   "today": 108,
   "labels": ["Sep 13", "Oct 11", "Nov 8", "Dec 6"],
-  "stats": [["1284", "past year"], ["12", "day streak"], ["69", "repos"]],
+  "stats": [
+    {
+      "type": "bars", "value": "1,284", "caption": ["contributions", "past year"],
+      "bars": [64, 81, 120, 97, 143, 110, 72, 58, 131, 168, 142, 98], "ticks": "JFMAMJJASOND"
+    },
+    {"type": "ring", "value": "12", "caption": ["day streak", "best: 40 days"], "percent": 30},
+    {
+      "type": "bars", "value": "Tue", "caption": ["busiest day", "of the week"],
+      "bars": [61, 172, 268, 241, 233, 198, 111], "ticks": "SMTWTFS", "highlight": 2
+    }
+  ],
   "colors": ["161b22", "0e4429", "006d32", "26a641", "39d353"]
 }
