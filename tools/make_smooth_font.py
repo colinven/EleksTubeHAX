@@ -18,14 +18,16 @@ FIRST, LAST = 32, 126
 def convert(path, spec):
     name, size, weight = spec.split(":")
     font = ImageFont.truetype(path, int(size))
-    axes = [a["default"] for a in font.get_variation_axes()]
+    axes = [float(axis["default"] or 0) for axis in font.get_variation_axes()]  # Pillow's type allows None
     axes[0] = int(weight)
     font.set_variation_by_axes(axes)
 
-    glyphs, bitmap, ascent, descent = [], [], 0, 0
+    glyphs = []
+    bitmap: list[int] = []
+    ascent = descent = 0
     for code in range(FIRST, LAST + 1):
         char = chr(code)
-        left, top, right, bottom = font.getbbox(char, anchor="ls")  # relative to the baseline
+        left, top, right, bottom = map(int, font.getbbox(char, anchor="ls"))  # relative to the baseline
         width, height = right - left, bottom - top
         if char == " ":
             width = height = top = left = 0
