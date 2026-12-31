@@ -13,7 +13,7 @@
  * Switching: hold POWER (clocks with a power button) or publish to <root>/<device>/mode/set with a mode
  * name ("clock", "sysmon", ...) or "next". The active mode is reported on <root>/<device>/mode.
  *
- * Data: each mode can name a data topic relative to MQTT_ROOT_TOPIC (e.g. "sysmon" -> "<root>/sysmon").
+ * Data: each mode can name data topics relative to MQTT_ROOT_TOPIC (e.g. "sysmon" -> "<root>/sysmon").
  * Data topics are not per device, so one data source can feed several clocks.
  *
  * Adding a mode: derive from DisplayMode, then add one line to DisplayModeManager::begin() in DisplayModes.cpp.
@@ -27,7 +27,8 @@ public:
   virtual ~DisplayMode() {}
 
   virtual const char *name() const = 0;                 // used in mode/set and the mode report, lower case, no spaces
-  virtual const char *dataTopic() const { return nullptr; } // relative to MQTT_ROOT_TOPIC, nullptr = no data topic
+  // Data topics, relative to MQTT_ROOT_TOPIC: index 0, 1, ... until nullptr.
+  virtual const char *dataTopic(uint8_t index) const { (void)index; return nullptr; }
 
   // Called in the MQTT callback: only parse and store, never draw here.
   // Override one of these two:
@@ -36,7 +37,7 @@ public:
   //                during the call (they sit in the MQTT client's buffer), so copy what you want to keep.
   static const size_t MAX_TEXT_PAYLOAD = 255;
   virtual void onData(const char *payload) { (void)payload; }
-  virtual void onPayload(const uint8_t *payload, size_t length); // default: makes the text copy and calls onData()
+  virtual void onPayload(uint8_t topicIndex, const uint8_t *payload, size_t length); // default: makes the text copy and calls onData()
 
   virtual void enter() = 0; // the displays are ours: draw everything (also called again for a full redraw)
   virtual void exit() {}    // the displays are given back
@@ -69,7 +70,7 @@ public:
   bool isActive() const { return _current != 0; } // a mode other than the clock owns the displays
   const char *currentName() const;
   uint8_t count() const { return _count; }
-  const char *dataTopicAt(uint8_t index) const; // nullptr for the clock and for modes without data
+  const char *dataTopicAt(uint8_t mode, uint8_t index) const; // nullptr after the last topic, and for the clock
 
   // True once after switching back to the clock: the caller redraws the clock.
   bool clockRedrawNeeded()

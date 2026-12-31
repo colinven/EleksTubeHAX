@@ -1704,8 +1704,8 @@ static void displayModesSubscribe()
   MQTTclient.subscribe(concat7_into(outbuf, MQTT_ROOT_TOPIC, "/", UniqueDeviceName, "/mode/set", "", "", ""));
   for (uint8_t i = 1; i < displayModes.count(); i++)
   {
-    const char *dataTopic = displayModes.dataTopicAt(i);
-    if (dataTopic)
+    const char *dataTopic;
+    for (uint8_t n = 0; (dataTopic = displayModes.dataTopicAt(i, n)) != nullptr; n++)
     {
       MQTTclient.subscribe(concat7_into(outbuf, MQTT_ROOT_TOPIC, "/", dataTopic, "", "", "", ""));
 #ifdef DEBUG_OUTPUT_MQTT

@@ -9,8 +9,9 @@ DisplayModeManager displayModes;
 
 // ---- DisplayMode data ----
 
-void DisplayMode::onPayload(const uint8_t *payload, size_t length)
+void DisplayMode::onPayload(uint8_t topicIndex, const uint8_t *payload, size_t length)
 {
+  (void)topicIndex;
   char text[MAX_TEXT_PAYLOAD + 1];
   if (length > MAX_TEXT_PAYLOAD)
   {
@@ -95,11 +96,11 @@ const char *DisplayModeManager::currentName() const
   return _current == 0 ? "clock" : _modes[_current]->name();
 }
 
-const char *DisplayModeManager::dataTopicAt(uint8_t index) const
+const char *DisplayModeManager::dataTopicAt(uint8_t mode, uint8_t index) const
 {
-  if (index == 0 || index >= _count)
+  if (mode == 0 || mode >= _count)
     return nullptr;
-  return _modes[index]->dataTopic();
+  return _modes[mode]->dataTopic(index);
 }
 
 void DisplayModeManager::next()
@@ -117,11 +118,14 @@ bool DisplayModeManager::handleData(const char *topic, const uint8_t *payload, s
 {
   for (uint8_t i = 1; i < _count; i++)
   {
-    const char *t = _modes[i]->dataTopic();
-    if (t && strcmp(topic, t) == 0)
+    const char *t;
+    for (uint8_t n = 0; (t = _modes[i]->dataTopic(n)) != nullptr; n++)
     {
-      _modes[i]->onPayload(payload, length); // also when not active, so the values are fresh when it is shown
-      return true;
+      if (strcmp(topic, t) == 0)
+      {
+        _modes[i]->onPayload(n, payload, length); // also when not active, so the values are fresh when it is shown
+        return true;
+      }
     }
   }
   return false;
