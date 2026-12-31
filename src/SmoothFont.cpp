@@ -6,15 +6,16 @@ static const SmoothGlyph &glyphOf(const SmoothFont &font, char c)
   return font.glyphs[(c >= 32 && c <= 126 ? c : '?') - 32];
 }
 
-int16_t smoothTextWidth(const SmoothFont &font, const char *text)
+int16_t smoothTextWidth(const SmoothFont &font, const char *text, int8_t spacing)
 {
   int16_t width = 0;
   for (; *text; text++)
-    width += glyphOf(font, *text).advance;
+    width += glyphOf(font, *text).advance + (text[1] ? spacing : 0);
   return width;
 }
 
-void drawSmoothText(TFTs &tfts, const SmoothFont &font, const char *text, int16_t x, int16_t y, int16_t w, uint16_t color)
+void drawSmoothText(TFTs &tfts, const SmoothFont &font, const char *text, int16_t x, int16_t y, int16_t w, uint16_t color, int16_t shift,
+                    int8_t spacing)
 {
   if (w > TFT_WIDTH)
     w = TFT_WIDTH;
@@ -29,7 +30,7 @@ void drawSmoothText(TFTs &tfts, const SmoothFont &font, const char *text, int16_
     shades[i] = (r << 11) | (g << 5) | b;
   }
 
-  const int16_t start = (w - smoothTextWidth(font, text)) / 2;
+  const int16_t start = (w - smoothTextWidth(font, text, spacing)) / 2 + shift;
   tfts.startWrite();
   tfts.setAddrWindow(x, y, w, font.height);
   for (int16_t row = 0; row < font.height; row++)
@@ -51,7 +52,7 @@ void drawSmoothText(TFTs &tfts, const SmoothFont &font, const char *text, int16_
             brightness[i] = value; // neighbors can overlap a little
         }
       }
-      cursor += glyph.advance;
+      cursor += glyph.advance + spacing;
     }
 
     uint16_t line[TFT_WIDTH];

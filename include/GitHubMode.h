@@ -37,12 +37,20 @@
  * The clock only knows this format, not what it means: labels, stats and colors can be changed by the sender.
  * Messages that do not match are ignored. The last good data stays on the displays, there is no timeout.
  *
- * New commit: publish its age in seconds (e.g. "30") to <root>/<GITHUB_TOPIC>/commit. The stats tube shows it for
- * a few seconds and a ripple runs through the activity. Do NOT retain this message, or the clock celebrates an
- * old commit after every reconnect. It is ignored while another mode is shown.
+ * New commit: publish this to <root>/<GITHUB_TOPIC>/commit, right after the commit was found:
+ *
+ *   {
+ *     "repo": "EleksTubeHAX",                             1 to 100 characters
+ *     "added": 128, "removed": 34                         changed lines, up to 9999999. Optional, but only together
+ *   }
+ *
+ * The stats tube shows it for a few seconds as "just now", and a ripple runs through the activity. Do NOT retain
+ * this message, or the clock celebrates an old commit after every reconnect. It is ignored while another mode is
+ * shown.
  *
  * Animation: the brightness of a square depends only on its day and the time (see dayShade()). loop() redraws
- * the squares whose brightness changed, within a small time budget. The stats work the same way (see updateStat()).
+ * the squares whose brightness changed, within a small time budget. The stats (see updateStat()) and the scene of a
+ * new commit (see updateCelebration()) work the same way.
  */
 
 #ifndef GITHUB_TOPIC
@@ -74,6 +82,7 @@ private:
   static const uint8_t MAX_STATS = 6;
   static const uint8_t MAX_BARS = 12;
   static const uint8_t NO_HIGHLIGHT = 255;
+  static const int32_t MAX_DIFF = 9999999;
 
   enum stat_type_t : uint8_t
   {
@@ -106,6 +115,14 @@ private:
     uint32_t colors[NUM_LEVELS];
   };
 
+  struct Commit
+  {
+    char repo[101];
+    bool hasDiff;
+    uint32_t added;
+    uint32_t removed;
+  };
+
   Data _data = {};
   bool _hasData = false;
   uint8_t _dirtyTubes = 0; // one bit per tube, bit 0 = leftmost: must be redrawn
@@ -125,14 +142,25 @@ private:
   bool _commitPending = false;
   bool _celebrating = false;
   uint32_t _celebrationStartMillis = 0;
-  uint32_t _commitAgeSec = 0; // when the message arrived
-  uint32_t _commitReceivedMillis = 0;
-  uint32_t _shownAgeSec = 0;
-  uint8_t _shownGlow = 0;
-  uint32_t _lastGlowMillis = 0;
+  Commit _commit = {};
+  uint8_t _statFadeStart = 0;             // brightness of the stat when the commit arrived
+  bool _graphStarted = false;             // the stat is gone
+  uint32_t _shownGraphRows[TFT_HEIGHT];   // as drawn: a checksum of each row, set by startGraph()
+  int16_t _shownGraphEnd = 0;             // as drawn: first row below the graph
+  bool _squareFlying = false;             // over the activity
+  int16_t _shownSquareTop = 0;            // as drawn: rows of the flying square and its trail
+  int16_t _shownSquareBottom = 0;
+  uint8_t _shownDiffFade = 0; // as drawn, 0-100 %
+  uint8_t _shownRepoFade = 0;
+  uint8_t _shownNowFade = 0;
+  uint32_t _shownAdded = 0;
+  uint32_t _shownRemoved = 0;
+  int16_t _shownBarWidth = 0;
+  int16_t _shownRepoShift = 0;
 
   // Brightness of the squares: 0 = black, SHADE_NORMAL = their own color, 200 = brightest.
   static const uint8_t SHADE_NORMAL = 100;
+  static const uint8_t SHADE_UNKNOWN = 255; // as drawn: must be drawn again
   uint8_t _shownShade[NUM_DAYS] = {}; // as drawn
 
   uint32_t _shimmerStartMillis = 0; // the shimmer runs at the end of each period, counted from here
@@ -148,6 +176,7 @@ private:
 
   // Reads a message into data. Returns nullptr if it is valid, else what is wrong with it.
   static const char *parse(const uint8_t *payload, size_t length, Data &data);
+  static const char *parseCommit(const uint8_t *payload, size_t length, Commit &commit);
 
   void onDataMessage(const uint8_t *payload, size_t length);
   void onCommitMessage(const uint8_t *payload, size_t length);
@@ -161,17 +190,27 @@ private:
   void startCelebration(uint32_t now);
   void updateCelebration(uint32_t now);
   void endCelebration(uint32_t now);
-  void drawCommitAge(uint32_t now);
-  void drawGlow(uint8_t glow);
+  void startGraph();
+  void drawGraph(uint32_t time, uint8_t fade);
+  void addGraphRow(uint32_t *row, int16_t y, uint32_t time) const;
+  void addFlyingSquare(uint32_t *row, int16_t w, int16_t left, int16_t y, uint32_t time) const;
+  bool squareAt(uint32_t time, uint8_t i, float &centerX, float &centerY, float &half) const;
+  bool todayBesideStats() const;
+  void drawSquareOverActivity(uint32_t time, bool visible);
+  void drawDiff(uint32_t time);
+  void drawDiffNumber(char sign, uint32_t number, uint32_t finalNumber, int16_t y, uint32_t rgb);
+  void drawCommitCaption(uint32_t time);
 
   static const char *parseStat(JsonObjectConst json, Stat &stat);
 
   void startStat(uint32_t now);
   void updateStat(uint32_t now);
+  void drawStat(uint16_t animation, const char *value, uint8_t fade);
   void drawWaiting();
   void drawActivity(uint8_t part, uint32_t now); // part 0 = leftmost tube, oldest weeks
+  uint32_t dayColor(uint8_t day, uint8_t shade) const;
   void drawDay(uint8_t day, uint8_t shade);      // expects that the tube is selected
-  void drawStatsLabel();
+  void drawStatsLabel(uint8_t fade = 100);
   void drawStatValue(const Stat &stat, const char *value, uint8_t fade);
   void drawStatCaption(const Stat &stat, uint8_t fade);
   void drawStatBars(const Stat &stat, uint32_t time, uint8_t fade);

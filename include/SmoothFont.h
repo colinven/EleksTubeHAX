@@ -28,9 +28,12 @@ struct SmoothFont
   uint8_t height;            // of the text box
 };
 
-int16_t smoothTextWidth(const SmoothFont &font, const char *text);
+// spacing: extra pixels between the characters (negative: closer together).
+int16_t smoothTextWidth(const SmoothFont &font, const char *text, int8_t spacing = 0);
 
 // Draws text centered in the box (x, y, w, font.height) of the selected tube and clears the rest of the box.
-void drawSmoothText(TFTs &tfts, const SmoothFont &font, const char *text, int16_t x, int16_t y, int16_t w, uint16_t color);
+// shift moves the text to the right (negative: left); what is outside of the box is cut off.
+void drawSmoothText(TFTs &tfts, const SmoothFont &font, const char *text, int16_t x, int16_t y, int16_t w, uint16_t color, int16_t shift = 0,
+                    int8_t spacing = 0);
 
 #endif // SMOOTH_FONT_H
