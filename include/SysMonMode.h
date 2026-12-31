@@ -26,7 +26,7 @@ class SysMonMode : public DisplayMode
 {
 public:
   const char *name() const override { return "sysmon"; }
-  const char *dataTopic() const override { return SYSMON_TOPIC; }
+  const char *dataTopic(uint8_t index) const override { return index == 0 ? SYSMON_TOPIC : nullptr; }
 
   void onData(const char *payload) override;
   void enter() override;
