@@ -117,6 +117,7 @@
 #ifdef DISPLAY_MODES
 #define SYSMON_TOPIC "sysmon" // System monitor data topic below the root: <root>/sysmon, payload "cpu0,cpu1,cpu2,cpu3,mem%,temp,netKB/s"
 #define SYSMON_STALE_SEC 5    // Show "--" if no system monitor data arrived for this many seconds
+#define GITHUB_TOPIC "github" // GitHub activity data topic below the root: <root>/github, JSON payload (see include/GitHubMode.h)
 #endif
 
 #endif // USER_DEFINES_H_

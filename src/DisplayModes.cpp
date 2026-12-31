@@ -2,9 +2,25 @@
 
 #ifdef DISPLAY_MODES
 
+#include "GitHubMode.h"
 #include "SysMonMode.h"
 
 DisplayModeManager displayModes;
+
+// ---- DisplayMode data ----
+
+void DisplayMode::onPayload(const uint8_t *payload, size_t length)
+{
+  char text[MAX_TEXT_PAYLOAD + 1];
+  if (length > MAX_TEXT_PAYLOAD)
+  {
+    Serial.printf("WARNING: Payload for display mode \"%s\" too long, truncated!\n", name());
+    length = MAX_TEXT_PAYLOAD;
+  }
+  memcpy(text, payload, length);
+  text[length] = '\0';
+  onData(text);
+}
 
 // ---- DisplayMode helpers ----
 
@@ -59,6 +75,8 @@ void DisplayModeManager::begin(TFTs *tfts)
   // All available modes, in button order after the clock. New modes go here.
   static SysMonMode sysmon;
   add(&sysmon);
+  static GitHubMode github;
+  add(&github);
 }
 
 void DisplayModeManager::add(DisplayMode *mode)
@@ -95,14 +113,14 @@ void DisplayModeManager::request(const char *name)
   _requested[sizeof(_requested) - 1] = '\0';
 }
 
-bool DisplayModeManager::handleData(const char *topic, const char *payload)
+bool DisplayModeManager::handleData(const char *topic, const uint8_t *payload, size_t length)
 {
   for (uint8_t i = 1; i < _count; i++)
   {
     const char *t = _modes[i]->dataTopic();
     if (t && strcmp(topic, t) == 0)
     {
-      _modes[i]->onData(payload); // also when not active, so the values are fresh when it is shown
+      _modes[i]->onPayload(payload, length); // also when not active, so the values are fresh when it is shown
       return true;
     }
   }
